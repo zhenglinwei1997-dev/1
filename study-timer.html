@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>学习计时器</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, "PingFang SC", "Noto Sans CJK SC", Arial;
+      margin: 0; padding: 16px;
+    }
+    .card {
+      border: 1px solid rgba(127,127,127,.25);
+      border-radius: 12px;
+      padding: 16px;
+      max-width: 520px;
+    }
+    h1 { font-size: 18px; margin: 0 0 12px; }
+    .time { font-size: 44px; font-variant-numeric: tabular-nums; margin: 10px 0 12px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      border: 1px solid rgba(127,127,127,.35);
+      background: transparent;
+      padding: 10px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    button.primary { background: rgba(0, 120, 255, .15); border-color: rgba(0,120,255,.35); }
+    .meta { margin-top: 10px; font-size: 12px; opacity: .8; line-height: 1.5; }
+    .log { margin-top: 14px; }
+    textarea {
+      width: 100%; min-height: 90px;
+      border-radius: 10px;
+      border: 1px solid rgba(127,127,127,.25);
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New";
+      font-size: 12px;
+      box-sizing: border-box;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>学习计时器</h1>
+    <div class="time" id="time">00:00:00</div>
+
+    <div class="row">
+      <button class="primary" id="start">开始</button>
+      <button id="pause">暂停</button>
+      <button id="finish">结束并记录</button>
+      <button id="reset">清零</button>
+    </div>
+
+    <div class="meta">
+      记录保存在本地浏览器（localStorage）。<br>
+      “结束并记录”会把本次时长追加到下方日志（可复制到 Notion 数据库/日记）。
+    </div>
+
+    <div class="log">
+      <div style="margin: 10px 0 6px; font-size: 12px; opacity: .8;">学习日志（可复制）</div>
+      <textarea id="log" readonly></textarea>
+    </div>
+  </div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  let startAt = null;        // timestamp when running started
+  let elapsed = 0;           // accumulated ms when paused
+  let timer = null;
+
+  function pad(n){ return String(n).padStart(2,'0'); }
+  function fmt(ms){
+    const s = Math.floor(ms/1000);
+    const hh = Math.floor(s/3600);
+    const mm = Math.floor((s%3600)/60);
+    const ss = s%60;
+    return `${pad(hh)}:${pad(mm)}:${pad(ss)}`;
+  }
+
+  function now(){ return Date.now(); }
+
+  function tick(){
+    const running = startAt !== null;
+    const ms = running ? (elapsed + (now() - startAt)) : elapsed;
+    $("time").textContent = fmt(ms);
+  }
+
+  function load(){
+    const saved = JSON.parse(localStorage.getItem("studyTimer.v1") || "{}");
+    elapsed = saved.elapsed || 0;
+    startAt = saved.startAt ?? null;
+    $("log").value = saved.log || "";
+    if(startAt !== null){
+      // resume ticking without duplicating time
+      timer = setInterval(tick, 250);
+    }
+    tick();
+  }
+
+  function save(){
+    localStorage.setItem("studyTimer.v1", JSON.stringify({
+      elapsed, startAt, log: $("log").value
+    }));
+  }
+
+  function ensureTimer(){
+    if(timer) return;
+    timer = setInterval(tick, 250);
+  }
+  function stopTimer(){
+    if(!timer) return;
+    clearInterval(timer);
+    timer = null;
+  }
+
+  $("start").addEventListener("click", () => {
+    if(startAt !== null) return;
+    startAt = now();
+    ensureTimer();
+    save();
+  });
+
+  $("pause").addEventListener("click", () => {
+    if(startAt === null) return;
+    elapsed += (now() - startAt);
+    startAt = null;
+    stopTimer();
+    tick();
+    save();
+  });
+
+  $("reset").addEventListener("click", () => {
+    startAt = null;
+    elapsed = 0;
+    stopTimer();
+    tick();
+    save();
+  });
+
+  $("finish").addEventListener("click", () => {
+    // finalize current session
+    if(startAt !== null){
+      elapsed += (now() - startAt);
+      startAt = null;
+    }
+    stopTimer();
+    tick();
+
+    const ms = elapsed;
+    if(ms <= 0){ save(); return; }
+
+    const d = new Date();
+    const stamp = d.toLocaleString("zh-CN", { hour12:false });
+    const line = `- ${stamp} 学习 ${fmt(ms)}`;
+
+    const current = $("log").value.trim();
+    $("log").value = (current ? current + "\n" : "") + line;
+
+    // reset for next session
+    elapsed = 0;
+    tick();
+    save();
+  });
+
+  window.addEventListener("beforeunload", save);
+  load();
+</script>
+</body>
+</html>
